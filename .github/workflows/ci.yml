@@ -1,0 +1,52 @@
+# Caller template for repositories that use the self-hosted runners.
+# SOURCE OF TRUTH: GitLab, runners/github/github/caller-template/. The
+# double-underscore tokens in the uses line are replaced by Terraform or by whoever onboards a repository
+# (see docs/rollout.md).
+#
+# This file does NOT enforce anything: editing it cannot grant access to the
+# runners. The org runner group only accepts the central workflow at
+# refs/heads/main, and that workflow has its own trust gate. This file only
+# routes: trusted events call the central workflow, fork PRs stay on GitHub-hosted
+# runners.
+name: ci
+
+on:
+  push:
+    branches: [main] # adjust if other branches should build without a pull request
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trusted:
+    if: >-
+      github.event_name == 'push' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    uses: eo-runner-test/ci-workflows/.github/workflows/selfhosted-build.yml@main
+    permissions:
+      contents: read
+
+  fork:
+    # Pull requests from forks: GitHub-hosted runner only, never our runners.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the pull request
+        # actions/checkout v7.0.1, pinned to the commit of that release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Runner info
+        run: |
+          echo "runner name: ${RUNNER_NAME}"
+          echo "hostname:    $(hostname)"
+          uname -a
+          docker version
